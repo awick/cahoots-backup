@@ -322,6 +322,19 @@ File names, sizes, permissions and the directory tree live in the snapshot
 index, which is chunked and encrypted the same way. Friends can see only how
 many chunks you store, their sizes and when they arrive.
 
+**Quantum computers.** What you store is protected by symmetric keys alone
+(XChaCha20-Poly1305 with a 256-bit key, keyed BLAKE3, and Argon2id for the
+recovery kit). No public-key step stands between anyone and a file, so a quantum
+computer that breaks today's public-key cryptography does not open your backups.
+Connections agree their keys with X25519MLKEM768, X25519 and ML-KEM-768
+together, whenever both nodes have it, so what passes between them cannot be
+recorded now and decrypted later. `cahoots status` says `post-quantum keys` on
+such a link, and `classical keys` on one to a friend whose release is older;
+the two still work together. Node identities are Ed25519, as iroh has them:
+forging one takes a quantum computer at the moment of connecting, not a
+recording, and a forger could then delete what that friend stores but not read
+it.
+
 **Only changed pieces are sent.** Chunk boundaries come from content-defined
 chunking (FastCDC, 256 KiB to 4 MiB, 1 MiB average), so inserting or editing
 bytes in a large file changes only the chunks around the edit. Unchanged files

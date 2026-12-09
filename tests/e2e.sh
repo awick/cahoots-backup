@@ -45,6 +45,9 @@ b friends | grep -q alice || fail "pairing was not mutual"
 a status | grep -q "^  bob  *online" || fail "the joining side cannot reach its new friend"
 b status | grep -q "^  alice  *online" || fail "the inviting side cannot reach its new friend"
 
+# Two computers on this release agree their keys by the post-quantum exchange.
+a status | grep -q "^  bob .*post-quantum keys" || fail "the link to a friend does not use post-quantum keys: $(a status | grep '^  bob')"
+
 step "backup, change, backup"
 head -c 3000000 /dev/urandom >data/big
 echo one >data/sub/note.txt

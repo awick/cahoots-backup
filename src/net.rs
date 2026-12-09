@@ -46,6 +46,25 @@ pub fn offline() -> bool {
     crate::config::env("OFFLINE").is_some()
 }
 
+/// The key exchange that also holds against a quantum computer: X25519 and ML-KEM-768
+/// together, so it is at least as strong as either.
+pub const PQ: rustls::NamedGroup = rustls::NamedGroup::X25519MLKEM768;
+
+/// How every connection this node makes agrees its keys. The post-quantum exchange comes
+/// first, so two nodes that both have it use it, and what passes between them cannot be
+/// recorded now and read once there is a quantum computer. The classical ones stay for a
+/// friend on an older release and for services that offer nothing else.
+pub fn tls() -> Arc<rustls::crypto::CryptoProvider> {
+    use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
+    static TLS: std::sync::OnceLock<Arc<rustls::crypto::CryptoProvider>> = std::sync::OnceLock::new();
+    TLS.get_or_init(|| {
+        let mut provider = default_provider();
+        provider.kx_groups = vec![kx_group::X25519MLKEM768, kx_group::X25519, kx_group::SECP256R1, kx_group::SECP384R1];
+        Arc::new(provider)
+    })
+    .clone()
+}
+
 fn builder(secret: &SecretKey, upnp: bool) -> iroh::endpoint::Builder {
     let mut b = if offline() {
         Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled)
@@ -63,7 +82,7 @@ fn builder(secret: &SecretKey, upnp: bool) -> iroh::endpoint::Builder {
     if !upnp {
         b = b.portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
     }
-    b.secret_key(secret.clone())
+    b.crypto_provider(tls()).secret_key(secret.clone())
 }
 
 pub async fn bind(secret: SecretKey, port: u16, upnp: bool) -> Result<Endpoint> {
@@ -724,7 +743,9 @@ impl Peer {
         within(&self.friend.name, p, f).await
     }
 
-    /// "direct to 1.2.3.4:5", "through the relay" or "local drive".
+    /// "direct to 1.2.3.4:5, post-quantum keys", "through the relay" or "local drive". The
+    /// keys are post-quantum when both ends have that exchange (see `tls`), and classical
+    /// with a friend whose release has not.
     pub async fn describe_link(&self) -> String {
         let conn = match &self.link {
             Link::Remote(conn) => conn,
@@ -738,11 +759,17 @@ impl Peer {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
+        let agreed = conn.handshake_data().and_then(|d| d.downcast::<noq::crypto::rustls::HandshakeData>().ok());
+        let keys = match agreed.and_then(|d| d.negotiated_key_exchange_group) {
+            Some(group) if group == PQ => ", post-quantum keys",
+            Some(_) => ", classical keys",
+            None => "",
+        };
         match conn.paths().iter().find(|p| p.is_selected()) {
-            Some(p) if p.is_relay() => "through the relay (still looking for a direct path)".to_string(),
+            Some(p) if p.is_relay() => format!("through the relay (still looking for a direct path){keys}"),
             Some(p) => match p.remote_addr() {
-                iroh::TransportAddr::Ip(a) => format!("direct to {a}"),
-                other => format!("direct ({other:?})"),
+                iroh::TransportAddr::Ip(a) => format!("direct to {a}{keys}"),
+                other => format!("direct ({other:?}){keys}"),
             },
             None => "connecting".to_string(),
         }

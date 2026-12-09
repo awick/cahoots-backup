@@ -145,7 +145,7 @@ impl Bucket {
             .map_err(|e| anyhow!("bad endpoint or bucket: {e}"))?;
         let prefix = c.prefix.trim_matches('/');
         // Fine if one is installed already.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::net::tls().as_ref().clone().install_default();
         let mut http = reqwest::Client::builder()
             .timeout(Duration::from_secs(300))
             .connect_timeout(Duration::from_secs(20))
